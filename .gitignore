@@ -1,0 +1,16 @@
+# secrets - never commit
+firmware/smartkeke_terminal/config.h
+.env
+*.sqlite3
+db.sqlite3
+
+# python / django
+__pycache__/
+*.pyc
+venv/
+.venv/
+staticfiles/
+
+# editors
+.vscode/
+.idea/

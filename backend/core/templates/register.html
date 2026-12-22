@@ -1,0 +1,35 @@
+{% extends "base.html" %}
+{% block title %}Register card - SmartKeke{% endblock %}
+{% block content %}
+<h1>Register card for {{ student.full_name }}</h1>
+<div class="card">
+  {% if state == "waiting" %}
+    <p class="big">Waiting for card scan...</p>
+    <p>Do NOT type an amount on the terminal. Just tap the new card on the reader.</p>
+    <p class="muted">This window stays open for a short time, then expires.</p>
+    <script>
+      const url = "/api/students/{{ student.id }}/registration-status/";
+      const timer = setInterval(async () => {
+        try {
+          const res = await fetch(url, { credentials: "same-origin" });
+          const data = await res.json();
+          if (data.status !== "waiting") { clearInterval(timer); location.reload(); }
+        } catch (e) { /* keep polling */ }
+      }, 2000);
+    </script>
+  {% elif state == "registered" %}
+    <p class="big" style="color:var(--ok)">Card registered</p>
+    <table>
+      <tr><th>Name</th><td>{{ student.full_name }}</td></tr>
+      <tr><th>Student ID</th><td>{{ student.student_id }}</td></tr>
+      <tr><th>Account number</th><td>{{ student.account_number }}</td></tr>
+      <tr><th>Card UID</th><td>{{ student.card_uid }}</td></tr>
+      <tr><th>Balance</th><td>NGN {{ student.balance }}</td></tr>
+    </table>
+    <p><a class="btn" href="{% url 'students' %}">Go to students (fund the account)</a></p>
+  {% else %}
+    <p class="big" style="color:var(--bad)">Scan window expired</p>
+    <form method="post">{% csrf_token %}<button type="submit">Start again</button></form>
+  {% endif %}
+</div>
+{% endblock %}

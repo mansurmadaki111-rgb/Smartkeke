@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Register student - SmartKeke{% endblock %}
+{% block content %}
+<h1>Register student</h1>
+<div class="card">
+  <form method="post">{% csrf_token %}
+    <div class="field"><label>Full name</label><input name="full_name" required maxlength="120"></div>
+    <div class="field"><label>Student ID</label><input name="student_id" required maxlength="30"></div>
+    <button type="submit">Next: scan card</button>
+  </form>
+</div>
+{% endblock %}

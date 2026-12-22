@@ -1,0 +1,38 @@
+{% extends "base.html" %}
+{% block title %}Students - SmartKeke{% endblock %}
+{% block content %}
+<h1>Students</h1>
+<p><a class="btn" href="{% url 'student_new' %}">Register student</a></p>
+<div class="card">
+  <table>
+    <tr>
+      <th>Name</th><th>Student ID</th><th>Status</th><th>Account no.</th><th>Card UID</th><th>Balance (NGN)</th><th>Actions</th>
+    </tr>
+    {% for s in rows %}
+    <tr>
+      <td>{{ s.full_name }}</td>
+      <td>{{ s.student_id }}</td>
+      <td><span class="tag {{ s.status }}">{{ s.status }}</span></td>
+      <td>{{ s.account_number }}</td>
+      <td>{% if s.card_uid %}{{ s.card_uid }} <span class="tag {{ s.card_status }}">{{ s.card_status }}</span>{% else %}<span class="muted">none</span>{% endif %}</td>
+      <td><strong>{{ s.balance }}</strong></td>
+      <td>
+        {% if s.status == "PENDING_CARD" %}
+          <a class="btn" href="{% url 'student_register' s.id %}">Register card</a>
+        {% else %}
+          <form class="inline" method="post" action="{% url 'student_fund' s.id %}">{% csrf_token %}
+            <input type="number" name="amount" min="1" step="1" placeholder="Amount" style="width:110px" required>
+            <button type="submit">Fund</button>
+          </form>
+          <form class="inline" method="post" action="{% url 'student_toggle_card' s.id %}">{% csrf_token %}
+            <button class="secondary" type="submit">{% if s.card_status == "ACTIVE" %}Block card{% else %}Unblock card{% endif %}</button>
+          </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="7" class="muted">No students yet. Click "Register student".</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

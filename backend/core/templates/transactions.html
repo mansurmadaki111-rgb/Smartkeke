@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Transactions - SmartKeke{% endblock %}
+{% block content %}
+<h1>Transactions</h1>
+<form method="get" class="inline" style="margin-bottom:12px">
+  <select name="student">
+    <option value="">All students</option>
+    {% for s in students %}<option value="{{ s.id }}" {% if selected == s.id|stringformat:"s" %}selected{% endif %}>{{ s.full_name }}</option>{% endfor %}
+  </select>
+  <button type="submit">Filter</button>
+</form>
+<div class="card">
+  <table>
+    <tr><th>Time</th><th>Type</th><th>Student</th><th>Device</th><th>Amount</th><th>Balance after</th><th>Status</th><th>Reason</th><th>Reference</th></tr>
+    {% for t in transactions %}
+    <tr>
+      <td>{{ t.created_at|date:"d M H:i:s" }}</td>
+      <td>{{ t.type }}</td>
+      <td>{{ t.student.full_name|default:"-" }}</td>
+      <td>{{ t.device.device_id|default:"-" }}</td>
+      <td>{{ t.amount }}</td>
+      <td>{% if t.balance_after is not None %}{{ t.balance_after }}{% else %}-{% endif %}</td>
+      <td><span class="tag {{ t.status }}">{{ t.status }}</span></td>
+      <td>{{ t.failure_reason|default:"" }}</td>
+      <td class="muted">{{ t.reference }}</td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="9" class="muted">No transactions yet.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

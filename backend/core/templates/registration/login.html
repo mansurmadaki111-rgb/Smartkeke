@@ -1,0 +1,15 @@
+{% extends "base.html" %}
+{% block title %}Log in - SmartKeke{% endblock %}
+{% block content %}
+<h1>Staff login</h1>
+<div class="card">
+  <form method="post">{% csrf_token %}
+    {% if form.errors %}<div class="msg error">Wrong username or password.</div>{% endif %}
+    <div class="field"><label for="id_username">Username</label>{{ form.username }}</div>
+    <div class="field"><label for="id_password">Password</label>{{ form.password }}</div>
+    <input type="hidden" name="next" value="{{ next }}">
+    <button type="submit">Log in</button>
+  </form>
+  <p class="muted">Create the staff user with <code>python manage.py createsuperuser</code>.</p>
+</div>
+{% endblock %}
