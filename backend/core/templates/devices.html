@@ -1,0 +1,31 @@
+{% extends "base.html" %}
+{% block title %}Devices - SmartKeke{% endblock %}
+{% block content %}
+<h1>Devices (terminals)</h1>
+<p><a class="btn" href="{% url 'device_new' %}">Add device</a></p>
+<div class="card">
+  <table>
+    <tr><th>Device ID</th><th>Operator</th><th>Status</th><th>Last seen</th><th>Actions</th></tr>
+    {% for d in devices %}
+    <tr>
+      <td>{{ d.device_id }}</td>
+      <td>{{ d.operator_name|default:"-" }}</td>
+      <td><span class="tag {{ d.status }}">{{ d.get_status_display }}</span></td>
+      <td>{% if d.last_seen %}{{ d.last_seen|date:"d M H:i:s" }}{% else %}<span class="muted">never</span>{% endif %}</td>
+      <td>
+        <form class="inline" method="post" action="{% url 'device_pair' d.id %}">{% csrf_token %}
+          <button type="submit">{% if d.status == "PENDING" %}New pairing code{% else %}Re-pair{% endif %}</button>
+        </form>
+        {% if d.status != "PENDING" %}
+        <form class="inline" method="post" action="{% url 'device_toggle' d.id %}">{% csrf_token %}
+          <button class="secondary" type="submit">{% if d.status == "ACTIVE" %}Disable{% else %}Enable{% endif %}</button>
+        </form>
+        {% endif %}
+      </td>
+    </tr>
+    {% empty %}
+    <tr><td colspan="5" class="muted">No devices yet. Click "Add device".</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

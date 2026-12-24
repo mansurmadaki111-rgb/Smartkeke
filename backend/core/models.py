@@ -60,11 +60,12 @@ class Wallet(models.Model):
 
 class Device(models.Model):
     class Status(models.TextChoices):
+        PENDING = "PENDING", "Waiting for pairing"
         ACTIVE = "ACTIVE", "Active"
         DISABLED = "DISABLED", "Disabled"
 
     device_id = models.CharField(max_length=30, unique=True)
-    key_hash = models.CharField(max_length=64)
+    key_hash = models.CharField(max_length=64, blank=True, default="")
     status = models.CharField(max_length=20, choices=Status.choices, default=Status.ACTIVE)
     operator_name = models.CharField(max_length=120, blank=True)
     last_seen = models.DateTimeField(null=True, blank=True)
@@ -77,10 +78,26 @@ class Device(models.Model):
         self.key_hash = self.hash_key(raw_key)
 
     def check_key(self, raw_key):
+        if not self.key_hash:          # not paired yet: no key can match
+            return False
         return hmac.compare_digest(self.hash_key(raw_key or ""), self.key_hash)
 
     def __str__(self):
         return self.device_id
+
+
+class PairingCode(models.Model):
+    """Short one-time numeric code (8 digits) a terminal trades for its long device key."""
+
+    device = models.ForeignKey(Device, on_delete=models.CASCADE, related_name="pairing_codes")
+    code_hash = models.CharField(max_length=64, db_index=True)   # the code itself is never stored
+    expires_at = models.DateTimeField()
+    used_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    @staticmethod
+    def hash_code(code):
+        return hashlib.sha256(("pair:" + code).encode()).hexdigest()
 
 
 class RegistrationSession(models.Model):

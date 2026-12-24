@@ -1,0 +1,12 @@
+{% extends "base.html" %}
+{% block title %}Add device - SmartKeke{% endblock %}
+{% block content %}
+<h1>Add device</h1>
+<div class="card">
+  <form method="post">{% csrf_token %}
+    <div class="field"><label>Operator name (optional)</label><input name="operator_name" maxlength="120"></div>
+    <button type="submit">Create and show pairing code</button>
+  </form>
+  <p class="muted">The Device ID is created automatically (SK-001, SK-002, ...).</p>
+</div>
+{% endblock %}

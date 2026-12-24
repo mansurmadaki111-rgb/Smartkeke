@@ -1,4 +1,5 @@
 from django.conf import settings
+from django.core.cache import cache
 from django.utils import timezone
 from rest_framework import status as http
 from rest_framework.authentication import BasicAuthentication, SessionAuthentication
@@ -40,6 +41,23 @@ class ScanView(DeviceAPIView):
         if not UID_PATTERN.match(uid):
             return Response({"status": "invalid_card"}, status=400)
         code, body = services.register_card(device, uid)
+        return Response(body, status=code)
+
+
+class ActivateView(DeviceAPIView):
+    """Terminal trades the 8-digit pairing code for its device id + key. No key header needed."""
+
+    def post(self, request):
+        ip = request.META.get("REMOTE_ADDR", "?")
+        fail_key = f"activate-fail:{ip}"
+        if cache.get(fail_key, 0) >= settings.ACTIVATE_MAX_FAILURES:
+            return Response({"status": "too_many_attempts"}, status=429)
+        data = request.data if isinstance(request.data, dict) else {}
+        code, body = services.activate_device(data.get("pairing_code"))
+        if code == 200:
+            cache.delete(fail_key)
+        else:
+            cache.set(fail_key, cache.get(fail_key, 0) + 1, settings.ACTIVATE_LOCK_SECONDS)
         return Response(body, status=code)
 
 
@@ -167,3 +185,42 @@ class TransactionList(StaffAPIView):
         if student and student.isdigit():
             qs = qs.filter(student_id=int(student))
         return Response([transaction_dict(t) for t in qs[:200]])
+
+
+class DeviceListCreate(StaffAPIView):
+    def get(self, request):
+        return Response(
+            [
+                {
+                    "id": d.id,
+                    "device_id": d.device_id,
+                    "operator_name": d.operator_name,
+                    "status": d.status,
+                    "last_seen": d.last_seen.isoformat() if d.last_seen else None,
+                }
+                for d in Device.objects.order_by("device_id")
+            ]
+        )
+
+    def post(self, request):
+        data = request.data if isinstance(request.data, dict) else {}
+        device, code = services.create_device(data.get("operator_name", ""))
+        return Response(
+            {
+                "id": device.id,
+                "device_id": device.device_id,
+                "status": device.status,
+                "pairing_code": code,
+                "expires_in_minutes": settings.PAIRING_CODE_MINUTES,
+            },
+            status=201,
+        )
+
+
+class DevicePairingCode(StaffAPIView):
+    def post(self, request, pk):
+        device = Device.objects.filter(pk=pk).first()
+        if device is None:
+            return Response({"status": "not_found"}, status=404)
+        code = services.issue_pairing_code(device)
+        return Response({"device_id": device.device_id, "pairing_code": code, "expires_in_minutes": settings.PAIRING_CODE_MINUTES})

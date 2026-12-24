@@ -1,0 +1,16 @@
+{% extends "base.html" %}
+{% block title %}Pairing code - SmartKeke{% endblock %}
+{% block content %}
+<h1>Pair {{ device.device_id }}</h1>
+<div class="card">
+  <p>Type this code on the terminal's setup page:</p>
+  <p class="code">{{ code }}</p>
+  <ol>
+    <li>On the terminal, connect your phone to the <strong>SmartKeke-Setup</strong> hotspot (type <code>setup</code> in the Serial Monitor if it is not open).</li>
+    <li>Choose the Wi-Fi, enter the backend address, and enter this code.</li>
+    <li>Save. The terminal collects its own secret key automatically.</li>
+  </ol>
+  <p class="muted">Valid for {{ minutes }} minutes and works once. It is shown only on this page. If it expires, use "New pairing code" on the Devices page.</p>
+  <p><a class="btn" href="{% url 'devices' %}">Back to devices</a></p>
+</div>
+{% endblock %}

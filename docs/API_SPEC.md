@@ -71,6 +71,27 @@ Rules for the success path:
 4. Subtract from the wallet, save a `PAYMENT` Transaction with `balance_after` and `response_snapshot`.
 5. Update `device.last_seen` on every authenticated request.
 
+### 3.3 `POST /api/device/activate/` - pairing (replaces typing the long key)
+
+The terminal trades the short code shown on the website for its Device ID and secret key.
+No `X-Device-Key` header is needed (the terminal does not have a key yet).
+
+Request:
+```json
+{ "pairing_code": "12345678", "chip_id": "a1b2c3" }
+```
+
+| Situation | HTTP | Reply |
+|---|---|---|
+| Code valid, unused, not expired | 200 | `{"status":"activated","device_id":"SK-001","device_key":"<long secret>"}` |
+| Wrong, malformed, used or expired code | 400 | `{"status":"invalid_code"}` |
+| 5 wrong codes from one IP within 15 minutes | 429 | `{"status":"too_many_attempts"}` |
+
+Rules: the code is 8 digits, valid 15 minutes, works once, is stored hashed, and a new code for the
+same device cancels older unused ones. Activating generates a **new** key, so re-pairing a device
+invalidates its previous key. Spaces and dashes in the code are ignored ("1234 5678" works).
+A device is `PENDING` until it is paired; a `PENDING` device cannot call any other device endpoint.
+
 ## 4. Staff/website features (used by the person running the demo)
 
 Simple server-rendered pages are fine (Django templates, plain HTML/CSS, a little JavaScript for polling). Staff must log in (Django auth, one admin user from `createsuperuser`).
@@ -80,6 +101,8 @@ Simple server-rendered pages are fine (Django templates, plain HTML/CSS, a littl
 3. **Fund account**: type an amount, submit, balance increases, a `FUND` Transaction is saved with a unique reference (`FUND-<uuid>`). Amount must be a positive integer.
 4. **Transactions** page: newest first, filter by student, shows type, amount, balance after, status, device, time.
 5. **Block / unblock card** button on the student row (lost card).
+6. **Devices** page: **Add device** creates `SK-001`, `SK-002`, ... in status `PENDING` and shows the 8-digit
+   pairing code **once**. Each device row has **New pairing code / Re-pair** and **Disable / Enable**.
 
 JSON endpoints behind these pages:
 
@@ -91,10 +114,16 @@ JSON endpoints behind these pages:
 | `GET /api/students/<id>/registration-status/` | polled by the page | `{"status":"waiting"}`, `{"status":"registered"}` or `{"status":"expired"}` |
 | `POST /api/students/<id>/fund/` | add money | `200 {"status":"success","balance":2000}` |
 | `GET /api/transactions/?student=<id>` | history | list |
+| `GET /api/devices/` | list devices | list with status and last seen |
+| `POST /api/devices/` | create device (body `{"operator_name": "..."}`) | `201 {"device_id":"SK-001","status":"PENDING","pairing_code":"12345678","expires_in_minutes":15}` |
+| `POST /api/devices/<id>/pairing-code/` | new code for an existing device | `{"device_id":"SK-001","pairing_code":"87654321","expires_in_minutes":15}` |
 
 ## 5. Device setup in the backend
 
-A management command `python manage.py seed_device SK-001` creates the device and **prints the key once** (random 32+ characters). The key is stored hashed. The same key goes into `config.h` on the ESP8266. Compare keys with `hmac.compare_digest`.
+Normal way: website **Devices > Add device** shows an 8-digit pairing code; type it into the terminal's setup page.
+The terminal collects its own key through `/api/device/activate/`. Keys are stored hashed and compared with `hmac.compare_digest`.
+
+Shortcut for tests and curl: `python manage.py seed_device SK-001` creates an ACTIVE device and prints its key once.
 
 ## 6. Test checklist (every item must work)
 
@@ -110,6 +139,9 @@ A management command `python manage.py seed_device SK-001` creates the device an
 10. Blocked card -> `card_blocked`.
 11. Wrong device key -> 401 `device_unauthorized`.
 12. Two simultaneous payments cannot take the balance below zero.
+13. Add device -> code works once -> terminal receives id + key -> key authenticates payments.
+14. Wrong/expired/used code -> `invalid_code`; 6th wrong try from one IP -> 429.
+15. Re-pairing a device replaces its key; a `PENDING` device cannot call the API.
 
 ## 7. Out of scope for v0.1 (later phases)
 

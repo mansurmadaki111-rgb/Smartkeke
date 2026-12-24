@@ -90,3 +90,10 @@ REST_FRAMEWORK = {
 MAX_FARE = 5000                      # largest single payment a terminal may request (naira)
 MAX_FUND = 1_000_000                 # largest single funding amount (naira)
 REGISTRATION_WINDOW_SECONDS = 120    # how long "Register student" waits for a card scan
+
+# ---- Device pairing (replaces typing the long device key) ----
+PAIRING_CODE_MINUTES = 15            # how long a pairing code stays valid
+ACTIVATE_MAX_FAILURES = 5            # wrong codes allowed per IP address ...
+ACTIVATE_LOCK_SECONDS = 900          # ... within this window, then HTTP 429
+
+CACHES = {"default": {"BACKEND": "django.core.cache.backends.locmem.LocMemCache"}}

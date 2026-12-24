@@ -1,4 +1,5 @@
 """Staff website pages (server-rendered)."""
+from django.conf import settings
 from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.shortcuts import get_object_or_404, redirect, render
@@ -6,7 +7,7 @@ from django.views.decorators.http import require_POST
 
 from . import services
 from .api import student_dict
-from .models import Student, Transaction
+from .models import Device, Student, Transaction
 from .services import ServiceError
 
 MESSAGES = {
@@ -109,3 +110,44 @@ def transactions(request):
             "selected": selected,
         },
     )
+
+
+# ------------------------------------------------------------------ devices
+def _pairing_page(request, device, code):
+    return render(
+        request,
+        "pairing.html",
+        {"device": device, "code": services.format_code(code), "minutes": settings.PAIRING_CODE_MINUTES},
+    )
+
+
+@login_required
+def devices(request):
+    return render(request, "devices.html", {"devices": Device.objects.order_by("device_id")})
+
+
+@login_required
+def device_new(request):
+    if request.method == "POST":
+        device, code = services.create_device(request.POST.get("operator_name", ""))
+        return _pairing_page(request, device, code)   # shown once, never stored in plain text
+    return render(request, "device_new.html")
+
+
+@login_required
+@require_POST
+def device_pair(request, pk):
+    device = get_object_or_404(Device, pk=pk)
+    return _pairing_page(request, device, services.issue_pairing_code(device))
+
+
+@login_required
+@require_POST
+def device_toggle(request, pk):
+    device = get_object_or_404(Device, pk=pk)
+    try:
+        new_status = services.toggle_device(device)
+        messages.success(request, f"{device.device_id} is now {new_status}.")
+    except ServiceError:
+        messages.error(request, "This device is not paired yet.")
+    return redirect("devices")

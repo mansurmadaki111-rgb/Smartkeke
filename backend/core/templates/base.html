@@ -32,10 +32,11 @@
     .msg.success { color:var(--ok); border-color:var(--ok); }
     .tag { padding:2px 8px; border-radius:999px; font-size:12px; border:1px solid var(--line); }
     .tag.ACTIVE, .tag.SUCCESS { color:var(--ok); border-color:var(--ok); }
-    .tag.BLOCKED, .tag.FAILED { color:var(--bad); border-color:var(--bad); }
+    .tag.BLOCKED, .tag.FAILED, .tag.DISABLED { color:var(--bad); border-color:var(--bad); }
     .muted { color:var(--muted); }
     .field { display:flex; flex-direction:column; gap:4px; margin-bottom:12px; max-width:360px; }
     .big { font-size:28px; font-weight:700; }
+    .code { font-size:44px; font-weight:800; letter-spacing:6px; font-family:ui-monospace, monospace; color:var(--brand); }
   </style>
 </head>
 <body>
@@ -45,6 +46,7 @@
     <a href="{% url 'students' %}">Students</a>
     <a href="{% url 'student_new' %}">Register student</a>
     <a href="{% url 'transactions' %}">Transactions</a>
+    <a href="{% url 'devices' %}">Devices</a>
     <a href="/admin/">Admin</a>
     <span class="spacer"></span>
     <span class="muted">{{ user.username }}</span>

@@ -1,5 +1,6 @@
 """Business logic. Views stay thin; everything that touches money lives here."""
 import re
+import secrets
 from datetime import timedelta
 from uuid import uuid4
 
@@ -7,7 +8,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import Card, RegistrationSession, Student, Transaction, Wallet
+from .models import Card, Device, PairingCode, RegistrationSession, Student, Transaction, Wallet
 
 UID_PATTERN = re.compile(r"^[0-9A-F]{4,20}$")
 
@@ -198,3 +199,86 @@ def process_payment(device, uid, amount, reference):
         if prior:
             return prior.http_status, prior.response_snapshot
         raise
+
+
+# -------------------------------------------------------------- device pairing
+def format_code(code):
+    return f"{code[:4]} {code[4:]}"
+
+
+def _next_device_id():
+    n = Device.objects.count() + 1
+    while Device.objects.filter(device_id=f"SK-{n:03d}").exists():
+        n += 1
+    return f"SK-{n:03d}"
+
+
+def issue_pairing_code(device):
+    """New 8-digit code for a device. Older unused codes of that device stop working."""
+    now = timezone.now()
+    PairingCode.objects.filter(device=device, used_at__isnull=True).update(expires_at=now)
+    while True:
+        code = f"{secrets.randbelow(10 ** 8):08d}"
+        digest = PairingCode.hash_code(code)
+        clash = PairingCode.objects.filter(code_hash=digest, used_at__isnull=True, expires_at__gt=now)
+        if not clash.exists():
+            break
+    PairingCode.objects.create(
+        device=device,
+        code_hash=digest,
+        expires_at=now + timedelta(minutes=settings.PAIRING_CODE_MINUTES),
+    )
+    return code
+
+
+def create_device(operator_name=""):
+    """Creates a device waiting for pairing. Returns (device, plain 8-digit code)."""
+    with transaction.atomic():
+        device = Device(
+            device_id=_next_device_id(),
+            operator_name=(operator_name or "").strip()[:120],
+            status=Device.Status.PENDING,
+        )
+        device.save()
+        code = issue_pairing_code(device)
+    return device, code
+
+
+def toggle_device(device):
+    device.refresh_from_db()
+    if device.status == Device.Status.ACTIVE:
+        device.status = Device.Status.DISABLED
+    elif device.status == Device.Status.DISABLED:
+        device.status = Device.Status.ACTIVE
+    else:
+        raise ServiceError("device_not_paired", 409)
+    device.save(update_fields=["status"])
+    return device.status
+
+
+def activate_device(raw_code):
+    """Called by the terminal with the pairing code. Returns (http_status, body)."""
+    code = re.sub(r"[\s-]", "", str(raw_code or ""))
+    if not re.fullmatch(r"\d{8}", code):
+        return 400, {"status": "invalid_code"}
+    with transaction.atomic():
+        pairing = (
+            PairingCode.objects.select_for_update()
+            .filter(
+                code_hash=PairingCode.hash_code(code),
+                used_at__isnull=True,
+                expires_at__gt=timezone.now(),
+            )
+            .first()
+        )
+        if pairing is None:
+            return 400, {"status": "invalid_code"}
+        device = Device.objects.get(pk=pairing.device_id)
+        key = secrets.token_urlsafe(24)           # the long secret; the human never types it
+        device.set_key(key)
+        if device.status == Device.Status.PENDING:
+            device.status = Device.Status.ACTIVE
+        device.save(update_fields=["key_hash", "status"])
+        pairing.used_at = timezone.now()
+        pairing.save(update_fields=["used_at"])
+    return 200, {"status": "activated", "device_id": device.device_id, "device_key": key}

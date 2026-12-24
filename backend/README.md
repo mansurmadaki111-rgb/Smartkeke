@@ -14,18 +14,19 @@ pip install -r requirements.txt
 cp .env.example .env              # Windows: copy .env.example .env   (optional for local testing)
 python manage.py migrate
 python manage.py createsuperuser  # this is the staff login for the website
-python manage.py seed_device SK-001
 ```
 
-`seed_device` prints the device key **once**. Send these two lines to the hardware developer
-for the ESP8266 `config.h`:
+### Adding a terminal (no long keys to copy)
 
-```
-#define DEVICE_ID   "SK-001"
-#define DEVICE_KEY  "<the printed key>"
-```
+1. Log in to the website, open **Devices > Add device**.
+2. The page shows an **8-digit pairing code** (valid 15 minutes, works once) and the new Device ID.
+3. On the ESP8266's setup page enter Wi-Fi, backend address and that code. The terminal fetches its own
+   secret key automatically and saves it.
 
-Lost the key? `python manage.py seed_device SK-001 --reset-key` issues a new one.
+Lost or replaced terminal? **Devices > Re-pair** gives a new code (the old key stops working after the new code is used).
+
+For curl tests only: `python manage.py seed_device SK-001` creates an active device and prints its key once
+(`--reset-key` issues a new one).
 
 ## 2. Run it so the ESP8266 can reach it
 
@@ -41,6 +42,7 @@ python manage.py runserver 0.0.0.0:8000
 
 ## 3. The demo flow
 
+0. **Devices > Add device**, pair the terminal with the 8-digit code (once per terminal).
 1. **Register student** -> type name + student ID -> page says "Waiting for card scan...".
 2. On the terminal, do NOT type an amount, just tap the new card -> page flips to "Card registered".
 3. **Students** page -> type an amount next to the student -> **Fund**.
@@ -57,6 +59,11 @@ H="Content-Type: application/json"
 
 # staff (HTTP Basic with the superuser)
 curl -u admin:PASSWORD -X POST $B/api/students/ -H "$H" -d '{"full_name":"Mansur","student_id":"STU0001"}'
+
+# pair a terminal: staff creates the device (returns the 8-digit code) ...
+curl -u admin:PASSWORD -X POST $B/api/devices/ -H "$H" -d '{"operator_name":"Musa"}'
+# ... then the terminal trades the code for its key (no key header needed)
+curl -X POST $B/api/device/activate/ -H "$H" -d '{"pairing_code":"12345678"}'
 
 # terminal: registration scan
 curl -X POST $B/api/device/scan/ -H "$H" -H "X-Device-Key: $KEY" \
@@ -99,5 +106,6 @@ backend/
 ## 7. Notes for later phases
 
 - `Student.account_number` is a fake 10-digit number. Replace it with a payment-provider virtual account (Nomba) in the next phase, and credit wallets from the provider webhook (verify its signature).
+- Pairing codes are throttled per IP using Django's in-memory cache. On a real server use a shared cache (Redis) and HTTPS.
 - Add operator wallets and payouts, HTTPS, SMS, and block/limit rules per device.
 - Never run with `DEBUG=True` and `ALLOWED_HOSTS=*` on a public server.

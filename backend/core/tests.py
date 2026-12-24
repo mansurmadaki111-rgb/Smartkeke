@@ -255,3 +255,136 @@ class StaffTests(Base):
         self.assertEqual(Wallet.objects.get(student=student).balance, 400)
         self.c.post(f"/students/{student.id}/toggle-card/")
         self.assertEqual(Card.objects.get(student=student).status, "BLOCKED")
+
+
+# ================================================================ device pairing
+from django.core.cache import cache  # noqa: E402
+
+from .models import PairingCode  # noqa: E402
+
+
+class PairingTests(TestCase):
+    def setUp(self):
+        cache.clear()
+        self.c = Client()
+        self.user = get_user_model().objects.create_user("admin", password="pw12345")
+
+    def activate(self, code):
+        r = self.c.post("/api/device/activate/", data=json.dumps({"pairing_code": code}), content_type="application/json")
+        return r.status_code, r.json()
+
+    def call(self, path, payload, key):
+        r = self.c.post(path, data=json.dumps(payload), content_type="application/json", HTTP_X_DEVICE_KEY=key)
+        return r.status_code, r.json()
+
+    def test_create_device_is_pending_and_code_is_8_digits(self):
+        device, code = services.create_device("Musa")
+        self.assertEqual(device.status, Device.Status.PENDING)
+        self.assertEqual(device.device_id, "SK-001")
+        self.assertRegex(code, r"^\d{8}$")
+        self.assertEqual(services.create_device("")[0].device_id, "SK-002")
+        self.assertNotIn(code, PairingCode.objects.get(device=device).code_hash)   # stored hashed
+
+    def test_pending_device_cannot_use_the_api(self):
+        device, _ = services.create_device()
+        for key in ("", "anything"):
+            r = self.call("/api/device/pay/", {"device_id": device.device_id, "card_uid": UID, "amount": 100, "reference": "r"}, key)
+            self.assertEqual(r, (401, {"status": "device_unauthorized"}))
+
+    def test_activation_gives_key_that_works(self):
+        device, code = services.create_device()
+        status, body = self.activate(services.format_code(code))   # "1234 5678" with the space
+        self.assertEqual(status, 200)
+        self.assertEqual(body["status"], "activated")
+        self.assertEqual(body["device_id"], device.device_id)
+        self.assertGreaterEqual(len(body["device_key"]), 30)
+        device.refresh_from_db()
+        self.assertEqual(device.status, Device.Status.ACTIVE)
+        # the new key authenticates a real request
+        r = self.call("/api/device/scan/", {"device_id": device.device_id, "card_uid": UID}, body["device_key"])
+        self.assertEqual(r[1]["status"], "no_pending_registration")   # authenticated, just nothing to register
+
+    def test_code_works_only_once(self):
+        _, code = services.create_device()
+        self.assertEqual(self.activate(code)[0], 200)
+        self.assertEqual(self.activate(code), (400, {"status": "invalid_code"}))
+
+    def test_wrong_and_malformed_codes(self):
+        services.create_device()
+        for bad in ("00000000", "123", "abcdefgh", "", None, "123456789"):
+            cache.clear()   # keep the throttle out of this test
+            self.assertEqual(self.activate(bad), (400, {"status": "invalid_code"}), bad)
+
+    def test_expired_code(self):
+        _, code = services.create_device()
+        PairingCode.objects.update(expires_at=timezone.now() - timedelta(seconds=1))
+        self.assertEqual(self.activate(code), (400, {"status": "invalid_code"}))
+
+    def test_new_code_cancels_old_unused_code(self):
+        device, first = services.create_device()
+        second = services.issue_pairing_code(device)
+        self.assertEqual(self.activate(first)[0], 400)
+        self.assertEqual(self.activate(second)[0], 200)
+
+    def test_repair_replaces_the_key(self):
+        device, code = services.create_device()
+        old_key = self.activate(code)[1]["device_key"]
+        new_code = services.issue_pairing_code(device)
+        # until the new code is used, the old key still works
+        self.assertEqual(self.call("/api/device/scan/", {"device_id": device.device_id, "card_uid": UID}, old_key)[0], 409)
+        new_key = self.activate(new_code)[1]["device_key"]
+        self.assertNotEqual(old_key, new_key)
+        self.assertEqual(self.call("/api/device/scan/", {"device_id": device.device_id, "card_uid": UID}, old_key)[0], 401)
+        self.assertEqual(self.call("/api/device/scan/", {"device_id": device.device_id, "card_uid": UID}, new_key)[0], 409)
+
+    def test_disabled_device_stays_disabled_after_pairing(self):
+        device, code = services.create_device()
+        self.activate(code)
+        services.toggle_device(device)
+        device.refresh_from_db()
+        self.assertEqual(device.status, Device.Status.DISABLED)
+        key = self.activate(services.issue_pairing_code(device))[1]["device_key"]
+        r = self.call("/api/device/scan/", {"device_id": device.device_id, "card_uid": UID}, key)
+        self.assertEqual(r, (403, {"status": "device_inactive"}))
+
+    def test_brute_force_is_throttled(self):
+        _, code = services.create_device()
+        wrong = "00000000" if code != "00000000" else "11111111"
+        for _ in range(5):
+            self.assertEqual(self.activate(wrong)[0], 400)
+        # now even the CORRECT code is refused for this IP
+        self.assertEqual(self.activate(code), (429, {"status": "too_many_attempts"}))
+
+    def test_success_resets_failure_counter(self):
+        _, code = services.create_device()
+        for _ in range(3):
+            self.activate("00000000")
+        self.assertEqual(self.activate(code)[0], 200)
+        _, code2 = services.create_device()
+        for _ in range(4):
+            self.activate("00000000")
+        self.assertEqual(self.activate(code2)[0], 200)
+
+    def test_staff_json_and_pages(self):
+        self.c.login(username="admin", password="pw12345")
+        r = self.c.post("/api/devices/", data=json.dumps({"operator_name": "Musa"}), content_type="application/json")
+        self.assertEqual(r.status_code, 201)
+        body = r.json()
+        self.assertRegex(body["pairing_code"], r"^\d{8}$")
+        self.assertEqual(self.activate(body["pairing_code"])[0], 200)
+        r = self.c.post(f"/api/devices/{body['id']}/pairing-code/")
+        self.assertRegex(r.json()["pairing_code"], r"^\d{8}$")
+        self.assertEqual(len(self.c.get("/api/devices/").json()), 1)
+        # website
+        self.assertEqual(self.c.get("/devices/").status_code, 200)
+        self.assertEqual(self.c.get("/devices/new/").status_code, 200)
+        r = self.c.post("/devices/new/", {"operator_name": "Aisha"})
+        self.assertContains(r, "Pair SK-002")
+        pk = body["id"]
+        self.assertContains(self.c.post(f"/devices/{pk}/pair/"), "Pair SK-001")
+        self.assertEqual(self.c.post(f"/devices/{pk}/toggle/").status_code, 302)
+        self.assertEqual(Device.objects.get(pk=pk).status, "DISABLED")
+
+    def test_pairing_pages_need_login(self):
+        self.assertEqual(self.c.get("/devices/").status_code, 302)
+        self.assertEqual(self.c.post("/devices/new/", {}).status_code, 302)

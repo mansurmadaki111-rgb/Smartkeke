@@ -16,6 +16,21 @@ smartkeke/
     API_SPEC.md          the contract between firmware and backend
 ```
 
+## Setting up a terminal (pairing)
+
+```
+Website (staff)                    ESP8266 terminal                    Backend
+---------------                    ----------------                    -------
+Devices > Add device  ----------------------------------------------> device SK-001 (PENDING) + 8-digit code
+shows code 1234 5678
+                                   hotspot "SmartKeke-Setup" (AP+STA)
+                                   phone: Wi-Fi + backend address + code
+                                   restart, join Wi-Fi (Station)
+                                   POST /api/device/activate/ -------> code valid? generate secret key
+                                   saves device id + key  <----------- {"device_id","device_key"}
+                                   from now on every request carries X-Device-Key
+```
+
 ## The test flow
 
 ```
@@ -36,13 +51,13 @@ Fund account (type amount) ---------------------------------->  balance += amoun
 
 **Backend developer**
 1. Open `backend/README.md` and follow the setup (venv, `pip install -r requirements.txt`, `migrate`, `createsuperuser`).
-2. Run `python manage.py seed_device SK-001` and send the printed key to the hardware developer.
-3. Run `python manage.py runserver 0.0.0.0:8000` and open the website in a browser.
+2. Run `python manage.py runserver 0.0.0.0:8000` and open the website in a browser.
+3. Open **Devices > Add device** and give the 8-digit pairing code to whoever sets up the terminal.
 4. Run `python manage.py test` to confirm everything passes.
 
 **Hardware developer**
 1. Follow `firmware/README.md` (wiring, libraries, `config.h`).
-2. Upload, open Serial Monitor (115200), type an amount, tap a card.
+2. Upload, open Serial Monitor (115200), complete the setup portal with the pairing code, then type an amount and tap a card.
 
 ## Roadmap
 
